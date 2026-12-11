@@ -1,0 +1,58 @@
+server:
+  port: 8082
+
+spring:
+  application:
+    name: inventory-service
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:29092}
+    consumer:
+      group-id: inventory-service
+      # Where a NEW group starts when it has no committed offset: earliest = from the beginning.
+      auto-offset-reset: earliest
+      # We commit ourselves (Acknowledgment), only after processing succeeded.
+      enable-auto-commit: false
+      max-poll-records: ${MAX_POLL_RECORDS:50}
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      # ErrorHandlingDeserializer wraps the JSON one. A "poison pill" (bad JSON) becomes an
+      # error the error handler can send to the DLT, instead of an endless crash loop.
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      properties:
+        spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JacksonJsonDeserializer
+        spring.json.value.default.type: com.learn.kafka.inventory.event.OrderEvent
+        spring.json.use.type.headers: false
+        spring.json.trusted.packages: com.learn.kafka.inventory.event
+        # If one poll's records take longer than this, the consumer is kicked from the group.
+        max.poll.interval.ms: ${MAX_POLL_INTERVAL_MS:300000}
+        # Cooperative rebalancing: only the partitions that move are paused.
+        partition.assignment.strategy: org.apache.kafka.clients.consumer.CooperativeStickyAssignor
+    listener:
+      ack-mode: manual_immediate
+    # Used only to publish failed records to orders-dlt
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer
+      properties:
+        spring.json.add.type.headers: false
+
+app:
+  topics:
+    partitions: 3
+    replicas: 1
+  consumer:
+    concurrency: ${CONSUMER_CONCURRENCY:3}
+  processing-delay-ms: ${PROCESSING_DELAY_MS:0}
+  idempotency-enabled: ${IDEMPOTENCY_ENABLED:true}
+  retry:
+    interval-ms: 1000
+    max-attempts: 3
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+
+logging:
+  level:
+    org.apache.kafka: WARN
